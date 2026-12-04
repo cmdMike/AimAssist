@@ -1,0 +1,16 @@
+name: Build iOS Dylib
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: make
+      - name: Sign ad-hoc
+        run: codesign --force --sign - ZaeAimAssist.dylib
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZaeAimAssist
+          path: ZaeAimAssist.dylib
