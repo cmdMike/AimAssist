@@ -5,8 +5,9 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build
-        run: make
+      - name: Compile Dylib
+        run: |
+          xcrun --sdk iphoneos clang++ -target arm64-apple-ios15.0 -isysroot $(xcrun --sdk iphoneos --show-sdk-path) -fobjc-arc -fmodules -O2 -dynamiclib -install_name @executable_path/Frameworks/ZaeAimAssist.dylib -framework Foundation -framework UIKit -framework Metal -framework QuartzCore -lobjc -lc++ -o ZaeAimAssist.dylib src/main.mm
       - name: Sign ad-hoc
         run: codesign --force --sign - ZaeAimAssist.dylib
       - name: Upload artifact
