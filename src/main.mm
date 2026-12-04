@@ -51,19 +51,19 @@ static void hook_presentDrawable(id self, SEL _cmd, id<CAMetalDrawable> d) {
 static UILabel* g_statusLabel = nil;
 static id g_toggleTarget = nil;
 
-@interface ZaeToggleTarget : NSObject
+@interface CrookToggleTarget : NSObject
 - (void)toggle;
 @end
 
-@implementation ZaeToggleTarget
+@implementation CrookToggleTarget
 - (void)toggle {
     g_enabled = !g_enabled;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (g_enabled) {
-            g_statusLabel.text = @" ZAE: ON ";
+            g_statusLabel.text = @" CROOK: ON ";
             g_statusLabel.textColor = [UIColor greenColor];
         } else {
-            g_statusLabel.text = @" ZAE: OFF ";
+            g_statusLabel.text = @" CROOK: OFF ";
             g_statusLabel.textColor = [UIColor redColor];
         }
         g_statusLabel.hidden = NO;
@@ -84,7 +84,8 @@ static void bootstrap(void) {
             p_nativePush64 = (NativePush64_t)dlsym(handle, "nativePush64");
             p_nativeCall = (NativeCall_t)dlsym(handle, "nativeCall");
             
-            UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Zae Aim-Assist" message:@"Injected successfully! 3-finger tap to toggle." preferredStyle:UIAlertControllerStyleAlert];
+            // --- THE POPUP ---
+            UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"CrookPaidAim" message:@"Injected successfully! 3-finger tap to toggle." preferredStyle:UIAlertControllerStyleAlert];
             [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
             UIWindow *alertWindow = [UIApplication sharedApplication].keyWindow;
             if (alertWindow) {
@@ -105,11 +106,12 @@ static void bootstrap(void) {
             }
         }
         
+        // --- SILENT STATUS LABEL ---
         g_statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(20, 60, 100, 30)];
         g_statusLabel.backgroundColor = [UIColor colorWithWhite:0 alpha:0.7];
         g_statusLabel.textColor = [UIColor greenColor];
         g_statusLabel.font = [UIFont boldSystemFontOfSize:14];
-        g_statusLabel.text = @" ZAE: ON ";
+        g_statusLabel.text = @" CROOK: ON ";
         g_statusLabel.hidden = YES;
         g_statusLabel.layer.cornerRadius = 8;
         g_statusLabel.clipsToBounds = YES;
@@ -119,11 +121,10 @@ static void bootstrap(void) {
         if (window) {
             [window addSubview:g_statusLabel];
             
-            g_toggleTarget = [ZaeToggleTarget new];
+            g_toggleTarget = [CrookToggleTarget new];
             UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:g_toggleTarget action:@selector(toggle)];
             tap.numberOfTouchesRequired = 3;
             [window addGestureRecognizer:tap];
         }
     });
 }
-
