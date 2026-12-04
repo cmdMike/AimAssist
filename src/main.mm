@@ -18,16 +18,30 @@ static NativeCall_t p_nativeCall = nullptr;
 
 static std::atomic<bool> g_enabled{true};
 
+// --- GTA V Native Hashes ---
 constexpr uint64_t PLAYER_ID = 0x4F8644AF03D0E0D6;
+constexpr uint64_t PLAYER_PED_ID = 0xD80958FC74E988A6;
 constexpr uint64_t IS_PLAYER_FREE_AIMING = 0x2E397FD2ECD37C87;
+constexpr uint64_t GET_GAMEPLAY_CAM_COORD = 0x14D6F5678D8F1B37;
 constexpr uint64_t GET_GAMEPLAY_CAM_ROT = 0x837765A25378F0BB;
 constexpr uint64_t SET_GAMEPLAY_CAM_RELATIVE_HEADING = 0x643ED62D5EA3BEBD;
+constexpr uint64_t SET_GAMEPLAY_CAM_RELATIVE_PITCH = 0x6E5F2E6B1C1A21F5;
+constexpr uint64_t GET_ENTITY_COORDS = 0x3FEF770D40960D5A;
+constexpr uint64_t GET_WORLD_POSITION_OF_ENTITY_BONE = 0x17C07FC640E86B4E;
+constexpr uint64_t GET_ENTITY_HEALTH = 0xEEF059FAD016D209;
+constexpr uint64_t GET_PED_NEARBY_PEDS = 0x23F09EAD7AA0E04C;
 
 uint64_t call_native(uint64_t hash, std::initializer_list<uint64_t> args) {
     if (!p_nativeInit || !p_nativePush64 || !p_nativeCall) return 0;
     p_nativeInit(hash);
     for (auto arg : args) p_nativePush64(arg);
     return *p_nativeCall();
+}
+
+struct Vec3 { float x, y, z; };
+
+static float get_dist(Vec3 a, Vec3 b) {
+    return std::sqrt(std::pow(a.x - b.x, 2) + std::pow(a.y - b.y, 2) + std::pow(a.z - b.z, 2));
 }
 
 static void (*orig_presentDrawable)(id, SEL, id<CAMetalDrawable>) = nullptr;
@@ -37,10 +51,53 @@ static void hook_presentDrawable(id self, SEL _cmd, id<CAMetalDrawable> d) {
         uint64_t aiming = call_native(IS_PLAYER_FREE_AIMING, {playerId});
         
         if (aiming) {
+            float* camCoord = (float*)call_native(GET_GAMEPLAY_CAM_COORD, {});
             float* camRot = (float*)call_native(GET_GAMEPLAY_CAM_ROT, {2});
-            if (camRot) {
-                // Rotate camera slightly right when aiming to prove it works
-                call_native(SET_GAMEPLAY_CAM_RELATIVE_HEADING, { (uint64_t)(camRot[2] + 0.5f) });
+            
+            if (camCoord && camRot) {
+                uint64_t myPed = call_native(PLAYER_PED_ID, {});
+                // GET_PED_NEARBY_PEDS takes: playerPed, &outArray, -1 (for any ped)
+                // In native calls, pointers are passed as 64-bit integers
+                uint64_t nearbyPeds[16] = {0};
+                call_native(GET_PED_NEARBY_PEDS, {myPed, (uint64_t)nearbyPeds, -1});
+                
+                uint64_t bestTarget = 0;
+                float bestDist = 9999.0f;
+                Vec3 bestBonePos = {0,0,0};
+                
+                for (int i = 0; i < 16; i++) {
+                    uint64_t ped = nearbyPeds[i];
+                    if (!ped || ped == myPed) continue;
+                    
+                    if (call_native(GET_ENTITY_HEALTH, {ped}) <= 0) continue;
+                    
+                    // 0x796E is the standard bone ID for the head in GTA V
+                    Vec3 bonePos = *(Vec3*)call_native(GET_WORLD_POSITION_OF_ENTITY_BONE, {ped, 0x796E});
+                    float dist = get_dist({camCoord[0], camCoord[1], camCoord[2]}, bonePos);
+                    
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        bestTarget = ped;
+                        bestBonePos = bonePos;
+                    }
+                }
+                
+                if (bestTarget && bestDist < 150.0f) {
+                    // Calculate the angle between camera and target
+                    Vec3 camPos = {camCoord[0], camCoord[1], camCoord[2]};
+                    Vec3 dir = {bestBonePos.x - camPos.x, bestBonePos.y - camPos.y, bestBonePos.z - camPos.z};
+                    
+                    float targetYaw = std::atan2(dir.y, dir.x) * (180.0f / M_PI);
+                    float targetPitch = -std::atan2(dir.z, std::sqrt(dir.x*dir.x + dir.y*dir.y)) * (180.0f / M_PI);
+                    
+                    // Smoothly rotate the camera towards the target
+                    float smooth = 0.2f;
+                    float newYaw = camRot[2] + (targetYaw - camRot[2]) * smooth;
+                    float newPitch = camRot[0] + (targetPitch - camRot[0]) * smooth;
+                    
+                    call_native(SET_GAMEPLAY_CAM_RELATIVE_HEADING, { (uint64_t)newYaw });
+                    call_native(SET_GAMEPLAY_CAM_RELATIVE_PITCH, { (uint64_t)newPitch });
+                }
             }
         }
     }
@@ -84,8 +141,7 @@ static void bootstrap(void) {
             p_nativePush64 = (NativePush64_t)dlsym(handle, "nativePush64");
             p_nativeCall = (NativeCall_t)dlsym(handle, "nativeCall");
             
-            // --- THE POPUP ---
-            UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"CrookPaidAim" message:@"Injected successfully! 3-finger tap to toggle." preferredStyle:UIAlertControllerStyleAlert];
+            UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"CrookPaidAim" message:@"Full Aim-Assist Injected! Lock and load." preferredStyle:UIAlertControllerStyleAlert];
             [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
             UIWindow *alertWindow = [UIApplication sharedApplication].keyWindow;
             if (alertWindow) {
@@ -106,7 +162,6 @@ static void bootstrap(void) {
             }
         }
         
-        // --- SILENT STATUS LABEL ---
         g_statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(20, 60, 100, 30)];
         g_statusLabel.backgroundColor = [UIColor colorWithWhite:0 alpha:0.7];
         g_statusLabel.textColor = [UIColor greenColor];
