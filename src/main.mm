@@ -34,6 +34,13 @@ constexpr uint64_t GET_PED_NEARBY_PEDS = 0x23F09EAD7AA0E04C;
 constexpr uint64_t GET_ENTITY_FORWARD_VECTOR = 0x0DB7A63D35BA0440;
 constexpr uint64_t DRAW_LINE = 0x6B7256074AE34680;
 
+// Helper to convert float to uint64_t for ScriptHookV
+static inline uint64_t F2U(float f) {
+    uint32_t i;
+    memcpy(&i, &f, sizeof(float));
+    return (uint64_t)i;
+}
+
 uint64_t call_native(uint64_t hash, std::initializer_list<uint64_t> args) {
     if (!p_nativeInit || !p_nativePush64 || !p_nativeCall) return 0;
     p_nativeInit(hash);
@@ -74,7 +81,7 @@ static void hook_presentDrawable(id self, SEL _cmd, id<CAMetalDrawable> d) {
             if (camCoord && camRot) {
                 uint64_t myPed = call_native(PLAYER_PED_ID, {});
                 uint64_t nearbyPeds[16] = {0};
-                call_native(GET_PED_NEARBY_PEDS, {myPed, (uint64_t)nearbyPeds, -1});
+                call_native(GET_PED_NEARBY_PEDS, {myPed, (uint64_t)nearbyPeds, (uint64_t)-1});
                 
                 uint64_t bestTarget = 0;
                 float bestDist = 9999.0f;
@@ -106,8 +113,8 @@ static void hook_presentDrawable(id self, SEL _cmd, id<CAMetalDrawable> d) {
                     float newYaw = camRot[2] + (targetYaw - camRot[2]) * smooth;
                     float newPitch = camRot[0] + (targetPitch - camRot[0]) * smooth;
                     
-                    call_native(SET_GAMEPLAY_CAM_RELATIVE_HEADING, { (uint64_t)newYaw });
-                    call_native(SET_GAMEPLAY_CAM_RELATIVE_PITCH, { (uint64_t)newPitch });
+                    call_native(SET_GAMEPLAY_CAM_RELATIVE_HEADING, { F2U(newYaw) });
+                    call_native(SET_GAMEPLAY_CAM_RELATIVE_PITCH, { F2U(newPitch) });
                 }
             }
         }
@@ -127,8 +134,8 @@ static void hook_presentDrawable(id self, SEL _cmd, id<CAMetalDrawable> d) {
                 };
                 
                 call_native(DRAW_LINE, {
-                    (uint64_t)(uintptr_t)&start.x, (uint64_t)(uintptr_t)&start.y, (uint64_t)(uintptr_t)&start.z,
-                    (uint64_t)(uintptr_t)&end.x, (uint64_t)(uintptr_t)&end.y, (uint64_t)(uintptr_t)&end.z,
+                    F2U(start.x), F2U(start.y), F2U(start.z),
+                    F2U(end.x), F2U(end.y), F2U(end.z),
                     255, 0, 0, 150
                 });
             }
