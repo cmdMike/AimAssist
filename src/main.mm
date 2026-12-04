@@ -17,7 +17,6 @@ static NativePush64_t p_nativePush64 = nullptr;
 static NativeCall_t p_nativeCall = nullptr;
 
 static std::atomic<bool> g_aimbotEnabled{true};
-static std::atomic<bool> g_laserEnabled{true};
 
 // --- GTA V Native Hashes ---
 constexpr uint64_t PLAYER_ID = 0x4F8644AF03D0E0D6;
@@ -27,12 +26,9 @@ constexpr uint64_t GET_GAMEPLAY_CAM_COORD = 0x14D6F5678D8F1B37;
 constexpr uint64_t GET_GAMEPLAY_CAM_ROT = 0x837765A25378F0BB;
 constexpr uint64_t SET_GAMEPLAY_CAM_RELATIVE_HEADING = 0x643ED62D5EA3BEBD;
 constexpr uint64_t SET_GAMEPLAY_CAM_RELATIVE_PITCH = 0x6E5F2E6B1C1A21F5;
-constexpr uint64_t GET_ENTITY_COORDS = 0x3FEF770D40960D5A;
 constexpr uint64_t GET_WORLD_POSITION_OF_ENTITY_BONE = 0x17C07FC640E86B4E;
 constexpr uint64_t GET_ENTITY_HEALTH = 0xEEF059FAD016D209;
 constexpr uint64_t GET_PED_NEARBY_PEDS = 0x23F09EAD7AA0E04C;
-constexpr uint64_t GET_ENTITY_FORWARD_VECTOR = 0x0DB7A63D35BA0440;
-constexpr uint64_t DRAW_LINE = 0x6B7256074AE34680;
 
 // Helper to convert float to uint64_t for ScriptHookV
 static inline uint64_t F2U(float f) {
@@ -118,28 +114,6 @@ static void hook_presentDrawable(id self, SEL _cmd, id<CAMetalDrawable> d) {
                 }
             }
         }
-
-        // --- REALISTIC BEAM SYSTEM LOGIC ---
-        if (g_laserEnabled.load()) {
-            uint64_t myPed = call_native(PLAYER_PED_ID, {});
-            float* myPos = (float*)call_native(GET_ENTITY_COORDS, {myPed, 1});
-            float* fwdVec = (float*)call_native(GET_ENTITY_FORWARD_VECTOR, {myPed});
-            
-            if (myPos && fwdVec) {
-                Vec3 start = {myPos[0], myPos[1], myPos[2] + 0.6f};
-                Vec3 end = {
-                    start.x + (fwdVec[0] * 50.0f),
-                    start.y + (fwdVec[1] * 50.0f),
-                    start.z + (fwdVec[2] * 50.0f)
-                };
-                
-                call_native(DRAW_LINE, {
-                    F2U(start.x), F2U(start.y), F2U(start.z),
-                    F2U(end.x), F2U(end.y), F2U(end.z),
-                    255, 0, 0, 150
-                });
-            }
-        }
     }
     if (orig_presentDrawable) orig_presentDrawable(self, _cmd, d);
 }
@@ -155,7 +129,6 @@ static id g_toggleTarget = nil;
 @implementation CrookToggleTarget
 - (void)toggle {
     g_aimbotEnabled = !g_aimbotEnabled;
-    g_laserEnabled = !g_laserEnabled;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (g_aimbotEnabled) {
             g_statusLabel.text = @" ON ";
@@ -182,7 +155,7 @@ static void bootstrap(void) {
             p_nativePush64 = (NativePush64_t)dlsym(handle, "nativePush64");
             p_nativeCall = (NativeCall_t)dlsym(handle, "nativeCall");
             
-            UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"CrookPaidAim & Beam" message:@"Injected successfully! 3-finger tap to toggle." preferredStyle:UIAlertControllerStyleAlert];
+            UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"CrookPaidAim" message:@"Injected successfully! 3-finger tap to toggle." preferredStyle:UIAlertControllerStyleAlert];
             [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
             UIWindow *alertWindow = get_best_window();
             if (alertWindow) {
