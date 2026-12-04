@@ -1,17 +1,24 @@
-name: Build iOS Dylib
+name: Build iOS Dylibs
 on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Compile Dylib
+      - name: Compile Aimbot
         run: |
-          xcrun --sdk iphoneos clang++ -target arm64-apple-ios15.0 -isysroot $(xcrun --sdk iphoneos --show-sdk-path) -fobjc-arc -fmodules -O2 -dynamiclib -install_name @executable_path/Frameworks/ZaeAimAssist.dylib -framework Foundation -framework UIKit -framework Metal -framework QuartzCore -lobjc -lc++ -o ZaeAimAssist.dylib src/main.mm
+          xcrun --sdk iphoneos clang++ -target arm64-apple-ios15.0 -isysroot $(xcrun --sdk iphoneos --show-sdk-path) -fobjc-arc -fmodules -O2 -dynamiclib -install_name @executable_path/Frameworks/CrookPaidAim.dylib -framework Foundation -framework UIKit -framework Metal -framework QuartzCore -lobjc -lc++ -o CrookPaidAim.dylib src/main.mm
+      - name: Compile SoundMod
+        run: |
+          xcrun --sdk iphoneos clang++ -target arm64-apple-ios15.0 -isysroot $(xcrun --sdk iphoneos --show-sdk-path) -fobjc-arc -fmodules -O2 -dynamiclib -install_name @executable_path/Frameworks/SoundMod.dylib -framework Foundation -framework UIKit -lobjc -lc++ -o SoundMod.dylib src/sound.mm
       - name: Sign ad-hoc
-        run: codesign --force --sign - ZaeAimAssist.dylib
-      - name: Upload artifact
+        run: |
+          codesign --force --sign - CrookPaidAim.dylib
+          codesign --force --sign - SoundMod.dylib
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ZaeAimAssist
-          path: ZaeAimAssist.dylib
+          name: Mods
+          path: |
+            CrookPaidAim.dylib
+            SoundMod.dylib
