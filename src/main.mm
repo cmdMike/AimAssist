@@ -2,6 +2,8 @@
 #import <UIKit/UIKit.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
+#include <initializer_list>
+#import <objc/runtime.h>
 #include <cmath>
 #include <atomic>
 #include <dlfcn.h>
