@@ -16,7 +16,8 @@ static NativeInit_t p_nativeInit = nullptr;
 static NativePush64_t p_nativePush64 = nullptr;
 static NativeCall_t p_nativeCall = nullptr;
 
-static std::atomic<bool> g_enabled{true};
+static std::atomic<bool> g_aimbotEnabled{true};
+static std::atomic<bool> g_laserEnabled{true};
 
 // --- GTA V Native Hashes ---
 constexpr uint64_t PLAYER_ID = 0x4F8644AF03D0E0D6;
@@ -30,6 +31,8 @@ constexpr uint64_t GET_ENTITY_COORDS = 0x3FEF770D40960D5A;
 constexpr uint64_t GET_WORLD_POSITION_OF_ENTITY_BONE = 0x17C07FC640E86B4E;
 constexpr uint64_t GET_ENTITY_HEALTH = 0xEEF059FAD016D209;
 constexpr uint64_t GET_PED_NEARBY_PEDS = 0x23F09EAD7AA0E04C;
+constexpr uint64_t GET_ENTITY_FORWARD_VECTOR = 0x0DB7A63D35BA0440;
+constexpr uint64_t DRAW_LINE = 0x6B7256074AE34680;
 
 uint64_t call_native(uint64_t hash, std::initializer_list<uint64_t> args) {
     if (!p_nativeInit || !p_nativePush64 || !p_nativeCall) return 0;
@@ -44,20 +47,32 @@ static float get_dist(Vec3 a, Vec3 b) {
     return std::sqrt(std::pow(a.x - b.x, 2) + std::pow(a.y - b.y, 2) + std::pow(a.z - b.z, 2));
 }
 
+static UIWindow* get_best_window() {
+    if (@available(iOS 13.0, *)) {
+        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+            if ([scene isKindOfClass:[UIWindowScene class]]) {
+                for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                    if (window.isKeyWindow) return window;
+                }
+            }
+        }
+    }
+    return [UIApplication sharedApplication].windows.firstObject;
+}
+
 static void (*orig_presentDrawable)(id, SEL, id<CAMetalDrawable>) = nullptr;
 static void hook_presentDrawable(id self, SEL _cmd, id<CAMetalDrawable> d) {
-    if (g_enabled.load() && p_nativeCall) {
+    if (p_nativeCall) {
         uint64_t playerId = call_native(PLAYER_ID, {});
         uint64_t aiming = call_native(IS_PLAYER_FREE_AIMING, {playerId});
         
-        if (aiming) {
+        // --- AIMBOT LOGIC ---
+        if (g_aimbotEnabled.load() && aiming) {
             float* camCoord = (float*)call_native(GET_GAMEPLAY_CAM_COORD, {});
             float* camRot = (float*)call_native(GET_GAMEPLAY_CAM_ROT, {2});
             
             if (camCoord && camRot) {
                 uint64_t myPed = call_native(PLAYER_PED_ID, {});
-                // GET_PED_NEARBY_PEDS takes: playerPed, &outArray, -1 (for any ped)
-                // In native calls, pointers are passed as 64-bit integers
                 uint64_t nearbyPeds[16] = {0};
                 call_native(GET_PED_NEARBY_PEDS, {myPed, (uint64_t)nearbyPeds, -1});
                 
@@ -68,10 +83,8 @@ static void hook_presentDrawable(id self, SEL _cmd, id<CAMetalDrawable> d) {
                 for (int i = 0; i < 16; i++) {
                     uint64_t ped = nearbyPeds[i];
                     if (!ped || ped == myPed) continue;
-                    
                     if (call_native(GET_ENTITY_HEALTH, {ped}) <= 0) continue;
                     
-                    // 0x796E is the standard bone ID for the head in GTA V
                     Vec3 bonePos = *(Vec3*)call_native(GET_WORLD_POSITION_OF_ENTITY_BONE, {ped, 0x796E});
                     float dist = get_dist({camCoord[0], camCoord[1], camCoord[2]}, bonePos);
                     
@@ -83,14 +96,12 @@ static void hook_presentDrawable(id self, SEL _cmd, id<CAMetalDrawable> d) {
                 }
                 
                 if (bestTarget && bestDist < 150.0f) {
-                    // Calculate the angle between camera and target
                     Vec3 camPos = {camCoord[0], camCoord[1], camCoord[2]};
                     Vec3 dir = {bestBonePos.x - camPos.x, bestBonePos.y - camPos.y, bestBonePos.z - camPos.z};
                     
                     float targetYaw = std::atan2(dir.y, dir.x) * (180.0f / M_PI);
                     float targetPitch = -std::atan2(dir.z, std::sqrt(dir.x*dir.x + dir.y*dir.y)) * (180.0f / M_PI);
                     
-                    // Smoothly rotate the camera towards the target
                     float smooth = 0.2f;
                     float newYaw = camRot[2] + (targetYaw - camRot[2]) * smooth;
                     float newPitch = camRot[0] + (targetPitch - camRot[0]) * smooth;
@@ -98,6 +109,28 @@ static void hook_presentDrawable(id self, SEL _cmd, id<CAMetalDrawable> d) {
                     call_native(SET_GAMEPLAY_CAM_RELATIVE_HEADING, { (uint64_t)newYaw });
                     call_native(SET_GAMEPLAY_CAM_RELATIVE_PITCH, { (uint64_t)newPitch });
                 }
+            }
+        }
+
+        // --- REALISTIC BEAM SYSTEM LOGIC ---
+        if (g_laserEnabled.load()) {
+            uint64_t myPed = call_native(PLAYER_PED_ID, {});
+            float* myPos = (float*)call_native(GET_ENTITY_COORDS, {myPed, 1});
+            float* fwdVec = (float*)call_native(GET_ENTITY_FORWARD_VECTOR, {myPed});
+            
+            if (myPos && fwdVec) {
+                Vec3 start = {myPos[0], myPos[1], myPos[2] + 0.6f};
+                Vec3 end = {
+                    start.x + (fwdVec[0] * 50.0f),
+                    start.y + (fwdVec[1] * 50.0f),
+                    start.z + (fwdVec[2] * 50.0f)
+                };
+                
+                call_native(DRAW_LINE, {
+                    (uint64_t)(uintptr_t)&start.x, (uint64_t)(uintptr_t)&start.y, (uint64_t)(uintptr_t)&start.z,
+                    (uint64_t)(uintptr_t)&end.x, (uint64_t)(uintptr_t)&end.y, (uint64_t)(uintptr_t)&end.z,
+                    255, 0, 0, 150
+                });
             }
         }
     }
@@ -114,13 +147,14 @@ static id g_toggleTarget = nil;
 
 @implementation CrookToggleTarget
 - (void)toggle {
-    g_enabled = !g_enabled;
+    g_aimbotEnabled = !g_aimbotEnabled;
+    g_laserEnabled = !g_laserEnabled;
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (g_enabled) {
-            g_statusLabel.text = @" CROOK: ON ";
+        if (g_aimbotEnabled) {
+            g_statusLabel.text = @" ON ";
             g_statusLabel.textColor = [UIColor greenColor];
         } else {
-            g_statusLabel.text = @" CROOK: OFF ";
+            g_statusLabel.text = @" OFF ";
             g_statusLabel.textColor = [UIColor redColor];
         }
         g_statusLabel.hidden = NO;
@@ -141,9 +175,9 @@ static void bootstrap(void) {
             p_nativePush64 = (NativePush64_t)dlsym(handle, "nativePush64");
             p_nativeCall = (NativeCall_t)dlsym(handle, "nativeCall");
             
-            UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"CrookPaidAim" message:@"Full Aim-Assist Injected! Lock and load." preferredStyle:UIAlertControllerStyleAlert];
+            UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"CrookPaidAim & Beam" message:@"Injected successfully! 3-finger tap to toggle." preferredStyle:UIAlertControllerStyleAlert];
             [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-            UIWindow *alertWindow = [UIApplication sharedApplication].keyWindow;
+            UIWindow *alertWindow = get_best_window();
             if (alertWindow) {
                 [alertWindow.rootViewController presentViewController:alert animated:YES completion:nil];
             }
@@ -162,17 +196,17 @@ static void bootstrap(void) {
             }
         }
         
-        g_statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(20, 60, 100, 30)];
+        g_statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(20, 60, 80, 30)];
         g_statusLabel.backgroundColor = [UIColor colorWithWhite:0 alpha:0.7];
         g_statusLabel.textColor = [UIColor greenColor];
         g_statusLabel.font = [UIFont boldSystemFontOfSize:14];
-        g_statusLabel.text = @" CROOK: ON ";
+        g_statusLabel.text = @" ON ";
         g_statusLabel.hidden = YES;
         g_statusLabel.layer.cornerRadius = 8;
         g_statusLabel.clipsToBounds = YES;
         g_statusLabel.textAlignment = NSTextAlignmentCenter;
         
-        UIWindow *window = [UIApplication sharedApplication].keyWindow;
+        UIWindow *window = get_best_window();
         if (window) {
             [window addSubview:g_statusLabel];
             
